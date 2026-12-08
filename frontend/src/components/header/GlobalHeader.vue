@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Bell, ChevronDown, Landmark } from "lucide-vue-next";
+import { Bell, ChevronDown, Landmark, Moon, Sun } from "lucide-vue-next";
 
 const props = defineProps({
   apiNamespace: {
@@ -16,7 +16,7 @@ const searchBusy = ref(false);
 const menuOpen = ref("");
 const company = ref("");
 const companies = ref([]);
-const currentLanguage = ref(window.frappe?.boot?.lang || "en");
+const isDark = ref(resolveTheme() === "dark");
 
 const user = computed(() => window.frappe?.session?.user || "Guest");
 const userInitials = computed(() => {
@@ -27,13 +27,53 @@ const displayUser = computed(() => {
   const info = window.frappe?.boot?.user_info?.[user.value];
   return info?.fullname || user.value;
 });
-const languageLabel = computed(() => {
-  const labels = { en: "English", hi: "\u0939\u093f\u0928\u094d\u0926\u0940" };
-  return labels[currentLanguage.value] || (currentLanguage.value || "").toUpperCase();
-});
-
 let searchTimer;
 let outsideHandler;
+let themeObserver;
+let systemThemeQuery;
+
+function resolveTheme() {
+  const html = document.documentElement;
+  const active = html.getAttribute("data-theme");
+  if (active === "dark" || active === "light") return active;
+  const mode = html.getAttribute("data-theme-mode") || "light";
+  if (mode === "dark" || mode === "light") return mode;
+  return window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+}
+
+function syncTheme() {
+  isDark.value = resolveTheme() === "dark";
+}
+
+function applyTheme(mode) {
+  const html = document.documentElement;
+  html.setAttribute("data-theme-mode", mode);
+  html.setAttribute("data-theme", mode);
+  isDark.value = mode === "dark";
+
+  try {
+    window.frappe?.ui?.set_theme?.(mode);
+  } catch (e) {
+    /* Frappe's theme helper is only available inside Desk. */
+  }
+
+  if (window.frappe?.session?.user && window.frappe.session.user !== "Guest") {
+    try {
+      window.frappe
+        .xcall("frappe.core.doctype.user.user.switch_theme", {
+          theme: mode === "dark" ? "Dark" : "Light",
+        })
+        .catch(() => {});
+    } catch (e) {
+      /* The local switch still works if saving the preference fails. */
+    }
+  }
+}
+
+function toggleTheme() {
+  applyTheme(isDark.value ? "light" : "dark");
+  menuOpen.value = "";
+}
 
 function goHome() {
   window.frappe?.set_route?.("");
@@ -178,22 +218,16 @@ function logout() {
   window.frappe?.app?.logout?.();
 }
 
-function changeLanguage(language) {
-  if (language === currentLanguage.value) {
-    menuOpen.value = "";
-    return;
-  }
-  window.frappe.call({
-    method: `${props.apiNamespace}.set_user_language`,
-    args: { language },
-    callback: () => window.location.reload(),
-    error: () => window.frappe.msgprint?.("Unable to change language."),
-  });
-  menuOpen.value = "";
-}
-
 onMounted(() => {
   loadCompanies();
+  syncTheme();
+  themeObserver = new MutationObserver(syncTheme);
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "data-theme-mode"],
+  });
+  systemThemeQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
+  systemThemeQuery?.addEventListener?.("change", syncTheme);
   window.addEventListener("keydown", onGlobalKeydown);
   outsideHandler = (event) => {
     if (!event.target.closest("#quantumberg-global-header")) {
@@ -207,6 +241,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onGlobalKeydown);
   document.removeEventListener("click", outsideHandler);
+  themeObserver?.disconnect();
+  systemThemeQuery?.removeEventListener?.("change", syncTheme);
   window.clearTimeout(searchTimer);
 });
 </script>
@@ -256,15 +292,23 @@ onBeforeUnmount(() => {
         <Bell :size="20" /><span class="qg-notification-dot"></span>
       </button>
 
-      <div class="qg-menu-wrap">
-        <button class="qg-action-button" @click.stop="toggleMenu('language')">
-          <span class="qg-globe">◎</span><span>{{ languageLabel }}</span><ChevronDown class="qg-chevron" :size="16" />
-        </button>
-        <div v-if="menuOpen === 'language'" class="qg-dropdown qg-right-menu">
-          <button class="qg-dropdown-item" @click="changeLanguage('en')">English</button>
-          <button class="qg-dropdown-item" @click="changeLanguage('hi')">हिन्दी</button>
-        </div>
-      </div>
+      <button
+        class="qg-theme-switch"
+        :class="{ 'is-dark': isDark }"
+        type="button"
+        role="switch"
+        :aria-checked="isDark"
+        :aria-label="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
+        :title="isDark ? 'Switch to light theme' : 'Switch to dark theme'"
+        @click.stop="toggleTheme"
+      >
+        <span class="qg-theme-track" aria-hidden="true">
+          <Sun class="qg-theme-icon qg-theme-icon--sun" :size="13" />
+          <Moon class="qg-theme-icon qg-theme-icon--moon" :size="13" />
+          <span class="qg-theme-thumb"></span>
+        </span>
+        <span class="qg-theme-label">{{ isDark ? "Dark" : "Light" }}</span>
+      </button>
 
       <div class="qg-menu-wrap">
         <button class="qg-user-button" @click.stop="toggleMenu('user')">

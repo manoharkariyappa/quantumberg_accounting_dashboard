@@ -318,6 +318,8 @@ button {
 /* Header: Quantumberg purple -> pink glass ------------------- */
 :is(#quantumberg-accounting-dashboard-root, #app) .dashboard-header.qb-card {
   position: relative;
+  z-index: 30;
+  overflow: visible;
   color: #ffffff;
   background:
     radial-gradient(900px 260px at 100% -40%, rgb(255 255 255 / 18%), transparent 60%),

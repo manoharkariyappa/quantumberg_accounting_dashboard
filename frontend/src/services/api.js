@@ -86,6 +86,13 @@ export function runReport(reportName, filters = {}) {
   });
 }
 
+export function getKpiTrends(args = {}) {
+  return call(
+    "quantumberg_accounting_dashboard.api.get_kpi_trends",
+    args
+  );
+}
+
 export function openDocument(doctype, name) {
   if (!doctype || !name) {
     return;

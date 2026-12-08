@@ -3,10 +3,10 @@ import { computed } from "vue";
 import {
   CalendarDays,
   ChevronDown,
-  FileBarChart2,
   Landmark,
   RefreshCw,
 } from "lucide-vue-next";
+import WidgetPicker from "./WidgetPicker.vue";
 
 const props = defineProps({
   companies: { type: Array, default: () => [] },
@@ -15,13 +15,15 @@ const props = defineProps({
   toDate: { type: String, default: "" },
   loading: { type: Boolean, default: false },
   lastUpdated: { type: String, default: "" },
+  widgets: { type: Array, default: () => [] },
+  visibleWidgets: { type: Object, default: () => ({}) },
 });
 
 const emit = defineEmits([
   "company-change",
   "date-change",
   "refresh",
-  "open-reports",
+  "widget-change",
 ]);
 
 const selectedCompany = computed({
@@ -97,14 +99,11 @@ const selectedToDate = computed({
         />
       </label>
 
-      <button
-        type="button"
-        class="dashboard-button dashboard-button--secondary"
-        @click="emit('open-reports')"
-      >
-        <FileBarChart2 :size="14" />
-        Reports
-      </button>
+      <WidgetPicker
+        :widgets="widgets"
+        :visible="visibleWidgets"
+        @change="emit('widget-change', $event)"
+      />
 
       <button
         type="button"

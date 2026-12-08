@@ -8,6 +8,7 @@ import RecentTransactions from "../components/reports/RecentTransactions.vue";
 import BankReconciliationCard from "../components/reports/BankReconciliationCard.vue";
 import ReportLibrary from "../components/reports/ReportLibrary.vue";
 import {
+  getKpiTrends,
   getList,
   getToday,
   getUserDefault,
@@ -55,6 +56,56 @@ const stockBalanceReport = ref(null);
 const assetDepreciationReport = ref(null);
 const bankReconciliationReport = ref(null);
 const recentTransactions = ref([]);
+const kpiTrends = ref({});
+
+const widgetDefinitions = [
+  { key: "kpis", label: "KPI cards" },
+  { key: "income-expense", label: "Income vs Expenses" },
+  { key: "cash-flow", label: "Cash Flow" },
+  { key: "sales-purchases", label: "Sales vs Purchases" },
+  { key: "ageing", label: "Receivable vs Payable Ageing" },
+  { key: "top-receivables", label: "Top Receivables" },
+  { key: "top-payables", label: "Top Payables" },
+  { key: "recent-transactions", label: "Recent Transactions" },
+  { key: "bank-reconciliation", label: "Bank Reconciliation" },
+  { key: "report-library", label: "Report Library" },
+];
+
+const WIDGET_STORAGE_KEY = "qg-accounting-dashboard-widgets";
+
+function loadWidgetVisibility() {
+  const defaults = Object.fromEntries(
+    widgetDefinitions.map((widget) => [widget.key, true])
+  );
+
+  try {
+    const stored = JSON.parse(
+      localStorage.getItem(WIDGET_STORAGE_KEY) || "{}"
+    );
+    return { ...defaults, ...stored };
+  } catch {
+    return defaults;
+  }
+}
+
+const visibleWidgets = ref(loadWidgetVisibility());
+
+function isWidgetVisible(key) {
+  return visibleWidgets.value[key] !== false;
+}
+
+function handleWidgetChange(next) {
+  visibleWidgets.value = { ...next };
+
+  try {
+    localStorage.setItem(
+      WIDGET_STORAGE_KEY,
+      JSON.stringify(visibleWidgets.value)
+    );
+  } catch {
+    // Ignore storage failures (private mode, quota, etc.).
+  }
+}
 
 const reportContext = computed(() => ({
   company: company.value,
@@ -135,6 +186,7 @@ function getTopOutstanding(report) {
 }
 
 const metrics = computed(() => {
+  const trends = kpiTrends.value || {};
   const totalReceivables = sumOutstanding(receivableReport.value);
   const totalPayables = sumOutstanding(payableReport.value);
   const cashAndBank = sumBalanceSheetByType(balanceSheetReport.value, [
@@ -162,6 +214,7 @@ const metrics = computed(() => {
       subtitle: "Outstanding customer invoices",
       icon: "receivable",
       tone: "blue",
+      trend: trends.receivable || [],
       footer: periodLabel.value || "Selected period",
       list: {
         doctype: "Sales Invoice",
@@ -178,6 +231,7 @@ const metrics = computed(() => {
       subtitle: "Outstanding supplier bills",
       icon: "payable",
       tone: "orange",
+      trend: trends.payable || [],
       footer: periodLabel.value || "Selected period",
       list: {
         doctype: "Purchase Invoice",
@@ -194,6 +248,7 @@ const metrics = computed(() => {
       subtitle: "Ledger balance at period end",
       icon: "cash",
       tone: "teal",
+      trend: trends.cash || [],
       footer: "From Balance Sheet",
       list: {
         doctype: "Account",
@@ -210,6 +265,7 @@ const metrics = computed(() => {
       subtitle: "Closing stock value",
       icon: "inventory",
       tone: "purple",
+      trend: trends.inventory || [],
       footer: "Stock Balance / Balance Sheet",
       list: {
         doctype: "Item",
@@ -225,6 +281,7 @@ const metrics = computed(() => {
       subtitle: "Income for the selected period",
       icon: "income",
       tone: "green",
+      trend: trends.income || [],
       footer: "From Profit and Loss",
       list: {
         doctype: "Sales Invoice",
@@ -241,6 +298,7 @@ const metrics = computed(() => {
       subtitle: "Expenses for the selected period",
       icon: "expense",
       tone: "red",
+      trend: trends.expense || [],
       footer: "From Profit and Loss",
       list: {
         doctype: "Purchase Invoice",
@@ -257,6 +315,7 @@ const metrics = computed(() => {
       subtitle: "Income less expenses",
       icon: "profit",
       tone: netProfit < 0 ? "red" : "green",
+      trend: trends.profit || [],
       valueClass: netProfit < 0 ? "kpi-value--negative" : "kpi-value--positive",
       footer: "From Profit and Loss",
       list: {
@@ -273,6 +332,7 @@ const metrics = computed(() => {
       subtitle: "Assets at period end",
       icon: "assets",
       tone: "blue",
+      trend: trends.assets || [],
       footer: "From Balance Sheet",
       list: {
         doctype: "Asset",
@@ -736,6 +796,12 @@ async function loadDashboard() {
   try {
     await resolveBankAccount();
 
+    const trendJob = getKpiTrends({
+      company: company.value,
+      from_date: fromDate.value,
+      to_date: toDate.value,
+    }).catch(() => ({}));
+
     const results = await Promise.all(
       buildJobs().map(async ([key, job]) => {
         try {
@@ -753,6 +819,8 @@ async function loadDashboard() {
     const data = Object.fromEntries(
       results.map((result) => [result.key, result.data])
     );
+
+    kpiTrends.value = (await trendJob) || {};
 
     profitAndLossReport.value = data.profitAndLoss;
     balanceSheetReport.value = data.balanceSheet;
@@ -820,12 +888,6 @@ function handleOpenVoucher({ doctype, name }) {
   openDocument(doctype, name);
 }
 
-function scrollToReports() {
-  document
-    .getElementById("report-library")
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
 onMounted(async () => {
   try {
     await loadCompanies();
@@ -847,10 +909,12 @@ onMounted(async () => {
       :to-date="toDate"
       :loading="loading"
       :last-updated="lastUpdated"
+      :widgets="widgetDefinitions"
+      :visible-widgets="visibleWidgets"
       @company-change="handleCompanyChange"
       @date-change="handleDateChange"
       @refresh="loadDashboard"
-      @open-reports="scrollToReports"
+      @widget-change="handleWidgetChange"
     />
 
     <div v-if="errors.length" class="error-banner">
@@ -867,13 +931,23 @@ onMounted(async () => {
     </div>
 
     <SummaryCards
+      v-if="isWidgetVisible('kpis')"
       :metrics="metrics"
       :loading="loading"
       @select="handleOpenMetric"
     />
 
-    <section class="dashboard-grid dashboard-grid--charts">
+    <section
+      v-if="
+        isWidgetVisible('income-expense') ||
+        isWidgetVisible('cash-flow') ||
+        isWidgetVisible('sales-purchases') ||
+        isWidgetVisible('ageing')
+      "
+      class="dashboard-grid dashboard-grid--charts"
+    >
       <DashboardChart
+        v-if="isWidgetVisible('income-expense')"
         title="Income vs Expenses"
         :subtitle="`Monthly performance · ${periodLabel}`"
         :labels="profitAndLossChart.labels"
@@ -886,6 +960,7 @@ onMounted(async () => {
       />
 
       <DashboardChart
+        v-if="isWidgetVisible('cash-flow')"
         title="Cash Flow"
         subtitle="Net cash movement by activity"
         :labels="cashFlowChart.labels"
@@ -899,6 +974,7 @@ onMounted(async () => {
       />
 
       <DashboardChart
+        v-if="isWidgetVisible('sales-purchases')"
         title="Sales vs Purchases"
         subtitle="Invoiced value by month"
         :labels="salesPurchaseChart.labels"
@@ -911,6 +987,7 @@ onMounted(async () => {
       />
 
       <DashboardChart
+        v-if="isWidgetVisible('ageing')"
         title="Receivable vs Payable Ageing"
         subtitle="Outstanding balance by ageing bucket"
         :labels="ageingChart.labels"
@@ -923,8 +1000,12 @@ onMounted(async () => {
       />
     </section>
 
-    <section class="dashboard-grid dashboard-grid--tables">
+    <section
+      v-if="isWidgetVisible('top-receivables') || isWidgetVisible('top-payables')"
+      class="dashboard-grid dashboard-grid--tables"
+    >
       <PartyOutstandingTable
+        v-if="isWidgetVisible('top-receivables')"
         title="Top Receivables"
         subtitle="Largest outstanding customer invoices"
         :rows="topReceivables"
@@ -937,6 +1018,7 @@ onMounted(async () => {
       />
 
       <PartyOutstandingTable
+        v-if="isWidgetVisible('top-payables')"
         title="Top Payables"
         subtitle="Largest outstanding supplier bills"
         :rows="topPayables"
@@ -949,8 +1031,15 @@ onMounted(async () => {
       />
     </section>
 
-    <section class="dashboard-grid dashboard-grid--tables">
+    <section
+      v-if="
+        isWidgetVisible('recent-transactions') ||
+        isWidgetVisible('bank-reconciliation')
+      "
+      class="dashboard-grid dashboard-grid--tables"
+    >
       <RecentTransactions
+        v-if="isWidgetVisible('recent-transactions')"
         :transactions="recentTransactions"
         :currency="currency"
         :loading="loading"
@@ -958,6 +1047,7 @@ onMounted(async () => {
       />
 
       <BankReconciliationCard
+        v-if="isWidgetVisible('bank-reconciliation')"
         :data="bankReconciliation"
         :currency="currency"
         :loading="loading"
@@ -965,7 +1055,7 @@ onMounted(async () => {
       />
     </section>
 
-    <section class="dashboard-section">
+    <section v-if="isWidgetVisible('report-library')" class="dashboard-section">
       <ReportLibrary @open-report="handleOpenReport" />
     </section>
 

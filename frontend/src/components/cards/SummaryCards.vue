@@ -10,6 +10,8 @@ import {
   WalletCards,
 } from "lucide-vue-next";
 
+import Sparkline from "./Sparkline.vue";
+
 defineProps({
   metrics: { type: Array, default: () => [] },
   loading: { type: Boolean, default: false },
@@ -81,6 +83,13 @@ const iconClasses = {
         </div>
       </div>
 
+      <Sparkline
+        v-if="!loading && metric.trend && metric.trend.length > 1"
+        class="kpi-trend"
+        :values="metric.trend"
+        :tone="metric.tone"
+      />
+
       <div class="kpi-footer">
         <span class="kpi-dot"></span>
         <span>{{ metric.footer || "Live ERPNext data" }}</span>
@@ -130,6 +139,11 @@ const iconClasses = {
 .kpi-card--clickable:focus-visible {
   outline: 2px solid #493b91;
   outline-offset: 2px;
+}
+
+.kpi-trend {
+  height: 26px;
+  margin: 6px 0 0;
 }
 
 .kpi-card-main {
